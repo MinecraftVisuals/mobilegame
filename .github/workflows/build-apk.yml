@@ -1,0 +1,53 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm install
+      - run: npx cap add android
+      - name: Make app icons from your picture
+        run: |
+          pip install pillow
+          mkdir -p assets
+          python3 - "$(ls *.png | head -n 1)" <<'PY'
+          import sys
+          from PIL import Image
+          im = Image.open(sys.argv[1]).convert("RGBA")
+          S = 1024
+          im.resize((S, S), Image.LANCZOS).save("assets/icon-only.png")
+          fg = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+          a = int(S * 0.74)
+          art = im.resize((a, a), Image.LANCZOS)
+          fg.paste(art, ((S - a) // 2, (S - a) // 2), art)
+          fg.save("assets/icon-foreground.png")
+          Image.new("RGBA", (S, S), (74, 6, 3, 255)).save("assets/icon-background.png")
+          PY
+      - run: npx capacitor-assets generate --android
+      - name: Mic permission and landscape
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <application#' $M
+          sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' $M
+      - run: npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mimic-Party-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
